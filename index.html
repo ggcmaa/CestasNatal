@@ -359,7 +359,7 @@ function msg(id, titulo, texto, tipo){
 }
 function erroAmigavel(e){
   const m=(e&&e.message)||"";
-  if(e&&(e.code==="PT429"||/Limite de 100/i.test(m)||e.status===429)) return "Limite de 100 requisições por hora atingido. Tente novamente mais tarde.";
+  if(e&&(e.code==="PT429"||/Limite de 100/i.test(m)||e.status===429)) return "Limite de requisições por hora atingido. Tente novamente mais tarde.";
   if(e&&e.code==="23505") return "Esta matrícula já recebeu a cesta deste ano.";
   if(e&&e.code==="23503"){
     if(/responsável/i.test(m)) return "A matrícula do responsável não está cadastrada na base de colaboradores.";
@@ -417,6 +417,7 @@ $("tConsulta").onclick = () => alternarAba('consulta');
 /* Consulta do nome pela matrícula (campos travados) */
 const reMat=/^[0-9A-Za-z]{3,20}$/;
 const seq={fNomeColab:0,fNomeResp:0}, tmr={};
+const cacheNomes=new Map(); // matrícula -> nome (evita repetir consultas ao banco)
 function limparNome(idNome){
   seq[idNome]++;
   const c=$(idNome); c.value=""; c.classList.remove("nao-encontrado");
@@ -425,19 +426,20 @@ async function buscarNome(idMat,idNome){
   const mat=$(idMat).value.trim(), campo=$(idNome), id=++seq[idNome];
   campo.classList.remove("nao-encontrado");
   if(!reMat.test(mat)){ campo.value=""; return; }
+  if(cacheNomes.has(mat)){ campo.value=cacheNomes.get(mat); return; }
   campo.value="Buscando...";
   const {data,error}=await sb.rpc("buscar_colaborador",{p_matricula:mat});
   if(id!==seq[idNome]) return; // resposta antiga (matrícula mudou)
   if(error){ campo.value="Não foi possível consultar o nome"; campo.classList.add("nao-encontrado"); console.warn("buscar_colaborador:",error); return; }
   const r=Array.isArray(data)?data[0]:data;
   const nome=r && (typeof r==="string" ? r : (r.colaborador||r.nome||r.nome_colaborador));
-  if(nome){ campo.value=String(nome); }
+  if(nome){ campo.value=String(nome); cacheNomes.set(mat,String(nome)); }
   else { campo.value="Matrícula não encontrada na base"; campo.classList.add("nao-encontrado"); }
 }
 function agendarBusca(idMat,idNome){
   clearTimeout(tmr[idNome]);
   if(!reMat.test($(idMat).value.trim())){ limparNome(idNome); return; }
-  tmr[idNome]=setTimeout(()=>buscarNome(idMat,idNome),350);
+  tmr[idNome]=setTimeout(()=>buscarNome(idMat,idNome),700);
 }
 $("fMat").addEventListener("input",()=>agendarBusca("fMat","fNomeColab"));
 $("fMatResp").addEventListener("input",()=>agendarBusca("fMatResp","fNomeResp"));
