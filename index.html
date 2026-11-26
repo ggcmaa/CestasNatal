@@ -76,6 +76,8 @@ input[type="text"], input[type="password"], input:not([type="radio"]){width:100%
 input::placeholder{color:var(--texto-suave);opacity:.7}
 input:focus-visible{outline:none;border-color:var(--acento);box-shadow:0 0 0 4px var(--foco)}
 input[readonly]{background:var(--cinza);color:var(--texto-suave);cursor:default}
+input.nome-travado{font-weight:600;color:var(--texto);background:var(--cinza);text-overflow:ellipsis}
+input.nome-travado.nao-encontrado{color:var(--erro);background:var(--erro-fundo);border-color:var(--erro)}
 .campo-grande{font-size:1.2rem;font-weight:600;letter-spacing:.02em;min-height:50px}
 @media(min-width: 768px){.campo-grande{font-size:1.35rem;min-height:56px}}
 
@@ -214,6 +216,9 @@ tbody tr:last-child td{border-bottom:0}
           </button>
         </div>
 
+        <label for="fNomeColab">Nome do colaborador (titular da cesta)</label>
+        <input id="fNomeColab" class="nome-travado" type="text" readonly tabindex="-1" placeholder="Aparece após informar a matrícula" aria-live="polite">
+
         <label>Quem está retirando a cesta?</label>
         <div class="tipo-retirada">
           <label class="radio-card">
@@ -235,6 +240,8 @@ tbody tr:last-child td{border-bottom:0}
               <span>Ler crachá do responsável</span>
             </button>
           </div>
+          <label for="fNomeResp">Nome do responsável</label>
+          <input id="fNomeResp" class="nome-travado" type="text" readonly tabindex="-1" placeholder="Aparece após informar a matrícula do responsável" aria-live="polite">
         </div>
 
         <div id="leitor" class="leitor hide">
@@ -407,6 +414,34 @@ $("tEntrega").onclick = () => alternarAba('entrega');
 $("tDashboard").onclick = () => alternarAba('dashboard');
 $("tConsulta").onclick = () => alternarAba('consulta');
 
+/* Consulta do nome pela matrícula (campos travados) */
+const reMat=/^[0-9A-Za-z]{3,20}$/;
+const seq={fNomeColab:0,fNomeResp:0}, tmr={};
+function limparNome(idNome){
+  seq[idNome]++;
+  const c=$(idNome); c.value=""; c.classList.remove("nao-encontrado");
+}
+async function buscarNome(idMat,idNome){
+  const mat=$(idMat).value.trim(), campo=$(idNome), id=++seq[idNome];
+  campo.classList.remove("nao-encontrado");
+  if(!reMat.test(mat)){ campo.value=""; return; }
+  campo.value="Buscando...";
+  const {data,error}=await sb.rpc("buscar_colaborador",{p_matricula:mat});
+  if(id!==seq[idNome]) return; // resposta antiga (matrícula mudou)
+  if(error){ campo.value="Não foi possível consultar o nome"; campo.classList.add("nao-encontrado"); console.warn("buscar_colaborador:",error); return; }
+  const r=Array.isArray(data)?data[0]:data;
+  const nome=r && (typeof r==="string" ? r : (r.colaborador||r.nome||r.nome_colaborador));
+  if(nome){ campo.value=String(nome); }
+  else { campo.value="Matrícula não encontrada na base"; campo.classList.add("nao-encontrado"); }
+}
+function agendarBusca(idMat,idNome){
+  clearTimeout(tmr[idNome]);
+  if(!reMat.test($(idMat).value.trim())){ limparNome(idNome); return; }
+  tmr[idNome]=setTimeout(()=>buscarNome(idMat,idNome),350);
+}
+$("fMat").addEventListener("input",()=>agendarBusca("fMat","fNomeColab"));
+$("fMatResp").addEventListener("input",()=>agendarBusca("fMatResp","fNomeResp"));
+
 /* Alternar entre Próprio Colaborador e Responsável */
 function getTipoRetirada(){
   const sel = document.querySelector('input[name="tipoRetirada"]:checked');
@@ -421,6 +456,7 @@ document.querySelectorAll('input[name="tipoRetirada"]').forEach(radio => {
       $("fMatResp").focus();
     } else {
       $("fMatResp").value = "";
+      limparNome("fNomeResp");
     }
   });
 });
@@ -502,6 +538,7 @@ $("bEnviar").onclick = async () => {
   // Reseta campos para a próxima entrega
   $("fMat").value="";
   $("fMatResp").value="";
+  limparNome("fNomeColab"); limparNome("fNomeResp");
   document.querySelector('input[name="tipoRetirada"][value="COLABORADOR"]').checked = true;
   $("boxRespRetirada").classList.add("hide");
   $("fMat").focus();
@@ -562,11 +599,11 @@ function varrer(t){
         pararLeitor();
         if(navigator.vibrate) navigator.vibrate(120);
         if(alvoLeitor === "RESPONSAVEL"){
-          $("fMatResp").value=m;
+          $("fMatResp").value=m; buscarNome("fMatResp","fNomeResp");
           msg("mEntrega","Crachá do responsável lido: "+m,"Confira os dados e toque em Registrar entrega.","ok");
           $("bEnviar").focus();
         } else {
-          $("fMat").value=m;
+          $("fMat").value=m; buscarNome("fMat","fNomeColab");
           msg("mEntrega","Matrícula do colaborador lida: "+m,"Confira o número e toque em Registrar entrega.","ok");
           if(getTipoRetirada() === "RESPONSAVEL" && !$("fMatResp").value.trim()) $("fMatResp").focus();
           else $("bEnviar").focus();
